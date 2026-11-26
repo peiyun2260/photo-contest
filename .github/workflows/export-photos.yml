@@ -1,0 +1,33 @@
+# 暫時用：把活動照片從 Supabase 下載成 artifact（用完會刪掉這個 workflow）
+name: Export photos (temporary)
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: 照片 id，用空白分隔
+        required: true
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download photos
+        env:
+          IDS: ${{ inputs.ids }}
+        run: |
+          base=$(grep -oP "supabaseUrl: '\K[^']+" public/config.js)/storage/v1/object/public/photos
+          mkdir -p out
+          n=0
+          for id in $IDS; do
+            [[ "$id" =~ ^[a-f0-9]{16}$ ]] || { echo "bad id"; exit 1; }
+            curl -fsS --retry 3 -o "out/$id.jpg" "$base/$id.jpg"
+            n=$((n+1))
+          done
+          echo "downloaded $n files"; du -sh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photos
+          path: out
+          retention-days: 1
