@@ -1,3 +1,15 @@
+# 登記日攝影大賽（已結束）
+
+2026/11/25 林藍夫婦登記日攝影大賽。活動已結束，網站現在是靜態的結果頁：得獎作品＋全部 30 張投稿照片與票數。
+
+- `public/`：結果頁（GitHub Pages 部署這個資料夾）
+- `data/results.json`：照片、拍攝者、票數、得獎
+- `scripts/build-results.py`：從 `data/results.json` 產生 `public/index.html`
+- `archive/live-site/`：活動期間的報名／上傳／投票網站原始碼（後端是 Supabase，專案已暫停）
+- `supabase/schema.sql`：當時的資料庫結構
+
+---
+
 # 登記日攝影大賽
 
 朋友間的小型攝影大賽網站：報名、上傳、投票、公布結果都在同一頁。
