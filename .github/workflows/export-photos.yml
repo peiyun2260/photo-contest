@@ -1,4 +1,5 @@
-# 暫時用：把活動照片從 Supabase 下載成 artifact（用完會刪掉這個 workflow）
+# 暫時用：把活動照片從 Supabase 下載、加密後放到暫時分支（用完會刪掉這個 workflow 和分支）
+# 只用公鑰加密，私鑰不在 GitHub 上，所以公開也沒關係
 name: Export photos (temporary)
 on:
   workflow_dispatch:
@@ -7,27 +8,46 @@ on:
         description: 照片 id，用空白分隔
         required: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   export:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download photos
+      - name: Download and encrypt photos
         env:
           IDS: ${{ inputs.ids }}
         run: |
           base=$(grep -oP "supabaseUrl: '\K[^']+" public/config.js)/storage/v1/object/public/photos
-          mkdir -p out
-          n=0
+          mkdir -p /tmp/out && n=0
           for id in $IDS; do
             [[ "$id" =~ ^[a-f0-9]{16}$ ]] || { echo "bad id"; exit 1; }
-            curl -fsS --retry 3 -o "out/$id.jpg" "$base/$id.jpg"
-            n=$((n+1))
+            curl -fsS --retry 3 -o "/tmp/out/$id.jpg" "$base/$id.jpg"; n=$((n+1))
           done
-          echo "downloaded $n files"; du -sh out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: photos
-          path: out
-          retention-days: 1
+          echo "downloaded $n files"
+          cat > /tmp/pub.pem <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzcvY2eeqOTHCd5ZKspg7
+          TxAUhmRLAretfpFDwTCVBA0V6AKInx0U1R9T/4DqlIl9oWv9KsIZUcoPNkS+CgEa
+          TDcbgzDNL7z/ByM7xEONrSKQ3vatYpv2BqWqFoh0mzyBwSEwcMUdVd6ZrNA5Upgg
+          V4tbI8zo2mcWlwVVjot4Z9QahYiFdm1pFVPivLMGeI0J7H9pW9oZKe80TNxdTiNL
+          dIUw4VWH3I+vgbXnA60PL7jnt6mtaliUSeatE6eIIVdRXCCkzk2wHY2keCtLXvJ1
+          i1nGJ23Xrpxy8kOGRo/1Szfot/655ipNQ+PT2KgtuArZsHZZe2SGwWGqOUuYuKQI
+          iiQxN2hkmlZf+6rqxb9tHj4QU98mdcxWAUJ7gaFpYpPziYzu4Ta+x2jewXQTb8Rj
+          RJ52aIibb6861bettBI16YaxZmW8PuyEvaBk9UyoV/gybG4KZEMqgHaoPjeGr5gs
+          KUmSn82TNaf5eNR4LFbmL3a4uhrb69fpasQ2TghfGeVXAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          sed -i 's/^ *//' /tmp/pub.pem
+          openssl rand -hex 32 > /tmp/k
+          tar -C /tmp -czf /tmp/p.tgz out
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:/tmp/k -in /tmp/p.tgz -out /tmp/photos.enc
+          openssl pkeyutl -encrypt -pubin -inkey /tmp/pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k -out /tmp/key.enc
+          rm -rf /tmp/out /tmp/p.tgz /tmp/k
+          sha256sum /tmp/photos.enc
+      - name: Push encrypted bundle to a temporary branch
+        run: |
+          cd /tmp && mkdir pkg && mv photos.enc key.enc pkg/ && cd pkg
+          git init -q -b export-tmp && git add .
+          git -c user.name=export -c user.email=export@example.invalid commit -qm "encrypted photo export"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" export-tmp
